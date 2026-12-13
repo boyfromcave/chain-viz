@@ -42,7 +42,7 @@ signer set who sign prices.
   the Yellowback and vault panels, a `ycashd` built from the `upgrade/vault` branch of
   [ycash-dd](https://github.com/boyfromcave/ycash-dd) or
   [ycash6](https://github.com/boyfromcave/ycash6) (the ycash6 pre-releases, `v6.22.0-beta2` on),
-  speaking Yellowback `rpcversion` 9, 10 or 11 (an older node is shown with a warning; see [rpcversion](#rpcversion)).
+  speaking Yellowback `rpcversion` 9 to 14 (an older node is shown with a warning; see [rpcversion](#rpcversion)).
   `koganyd`, the Rust node line, is exercised by a report-only CI leg (see [CI](#ci)).
 - **Try it:** the node's devnet starts chain-viz for you; see
   [Run against the devnet](#run-against-the-devnet).
@@ -256,7 +256,7 @@ fees, median age, transactions older than 2 blocks (a pool filtering it, or a fe
 policy), *partial* = present on some nodes but not all (propagation, or a stock node refusing
 what it does not understand).
 
-**Yellowback health** — a state ribbon (`healthy`, `mintRequiresArmed`, a warning pill when a node reports an `rpcversion` other than 9, 10 or 11, and a plain pill naming the versions when the nodes mix modelled ones (a rollout), the post-quantum parameters (`params.pq`: owner schemes, the Falcon height, `feeRateZatPerKB`; rpcversion 7), the fee structure (`params.fees`: the protocol fee bands of the debt at `pMint` with the floor and attestor share, the network $/KB rates at the attested tip price with the floor and cap; `params.maxMintCents`; `params.supplyCap` with the per-vault share; rpcversion 8), the claim rule (`claims IN TERM` when `params.inTermClaims`, θ `claimThresholdBps`, the early-redeem fee `earlyRedeemFeeBps` per class A/B/C — of the debt at `pMint` from rpcversion 8, of the collateral before — the claim delay), the vault
+**Yellowback health** — a state ribbon (`healthy`, `mintRequiresArmed`, a warning pill when a node reports an `rpcversion` outside 9 to 14, and a plain pill naming the versions when the nodes mix modelled ones (a rollout), the post-quantum parameters (`params.pq`: owner schemes, the Falcon height, `feeRateZatPerKB`; rpcversion 7), the fee structure (`params.fees`: the protocol fee bands of the debt at `pMint` with the floor and attestor share, the network $/KB rates at the attested tip price with the floor and cap; `params.maxMintCents`; `params.supplyCap` with the per-vault share; rpcversion 8), the claim rule (`claims IN TERM` when `params.inTermClaims`, θ `claimThresholdBps`, the early-redeem fee `earlyRedeemFeeBps` per class A/B/C — of the debt at `pMint` from rpcversion 8, of the collateral before — the claim delay), the vault
 upgrade from `yed_getinfo.upgrade` (status, branch ID, activation height, claim delay, the YED
 attestor set), arming `UNARMED → TRIGGERED → ARMED`, minting with its reason — a halt-mask bit, or
 `UNARMED` when `mintRequiresArmed` holds and the tip is not ARMED (no bit is set then; the node
@@ -457,9 +457,14 @@ YecWallet or the CLI.
 
 ## rpcversion
 
-chain-viz models `yed_*` at **rpcversion 9, 10 and 11** (`KNOWN_RPC_VERSION` and `MODELLED_RPC_VERSIONS` in
+chain-viz models `yed_*` at **rpcversion 9 to 14** (`KNOWN_RPC_VERSION` and `MODELLED_RPC_VERSIONS` in
 `src/rpc.rs`). Any mix of those across the nodes is modelled too (a rollout passes through one; the ribbon names the
-versions without a warning); only a version outside them warns. rpcversion 11 is beta4's tag v2 (the workspace's
+versions without a warning); only a version outside them warns. rpcversion 14 is PQREADY (ycash6 `doc/pqready.md`):
+the upgrade slot before Vault (branch id `50515231`) and its two-step coinbase rule; 12 and 13 are the Yugen line.
+None of them changes a `yed_*`, `vault_*` or `set_*` shape. A post-quantum coinbase output (`TX_PQPKH`, the only kind
+a coinbase may pay from PQREADY's step 2) is attributed to its post-quantum address like any other PQPKH payee; the
+`pqcoinbase` step is reported by `getblocktemplate`, which the read-only gate keeps chain-viz from calling, so it is
+not shown. rpcversion 11 is beta4's tag v2 (the workspace's
 `docs/plans/beta4/price-feed.md` §4.3, decisions D-8, D-10): a pool whose payout key is post-quantum emits a 49-byte
 v2 coinbase tag (`0x31` ‖ `"YED!"` ‖ `0x02` ‖ … ‖ payoutScheme ‖ payoutHash) beside the 36-byte v1 tag of a P2PKH
 pool, both valid side by side; `yed_gettag` gains `version` (1 or 2) and `payoutScheme` (`"p2pkh"`,

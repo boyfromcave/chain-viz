@@ -18,7 +18,7 @@ name: secops
 # --require-hashes); the same pins across the Yellowback repos.
 on:
   push:
-    branches: [upgrade/vault]
+    branches: [upgrade/vault, upgrade/pqready]
   pull_request:
   schedule:
     - cron: '43 3 * * *'

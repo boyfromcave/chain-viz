@@ -6,7 +6,7 @@ name: codeql
 # /language:<lang>); the job reports them and never fails a PR on an alert (SECURITY-CI.md).
 on:
   push:
-    branches: [upgrade/vault]
+    branches: [upgrade/vault, upgrade/pqready]
   pull_request:
   schedule:
     - cron: '29 4 * * 1'
