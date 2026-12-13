@@ -803,6 +803,26 @@ mod tests {
         assert_eq!(m.address_of(&json!({"hex": "76a9143adc5831726e1b524b0549a1cea8922e01610c7388ac"})).unwrap(), "hash160:3adc5831726e1b524b0549a1cea8922e01610c73");
     }
 
+    /// rpcversion 14 (PQREADY's coinbase rule, step 2): the coinbase pays a `TX_PQPKH` output only,
+    /// with no fund output; the miner is named by its post-quantum address.
+    #[test]
+    fn pq_coinbase_miner() {
+        use crate::pq::tests::pqpkh_script;
+        let mut m = RevenueModel::new(100);
+        m.set_chain("regtest");
+        m.set_subsidy(20, &serde_json::from_value(json!({"miner": 3.125, "founders": 0.0, "totalblocksubsidy": 3.125})).unwrap());
+        let pq = json!({"hex": hex::encode(pqpkh_script(1, [0x44; 32])), "type": "pqpubkeyhash"});
+        m.on_block(&block(20, "pq", vec![tx("cb", &[(3.126, pq)])]), &[]);
+        let l = m.block(20).unwrap();
+        let miner = l.miner.clone().unwrap();
+        assert!(miner.starts_with("rqs") && miner.len() == 53, "{}", miner);
+        assert_eq!(crate::pq::decode(&miner), Some(("regtest", crate::pq::PqCoin::Yec, 1, [0x44; 32])));
+        let of = |k: Kind| l.rows.iter().find(|r| r.kind == k).map(|r| (r.zat, r.payee.clone()));
+        assert_eq!(of(Kind::Subsidy), Some((312_500_000, miner.clone())));
+        assert_eq!(of(Kind::Netfee), Some((100_000, miner)));
+        assert!(of(Kind::SubsidyOther).is_none());
+    }
+
     #[test]
     fn coinbase_rows_and_reorg() {
         let mut m = RevenueModel::new(100);

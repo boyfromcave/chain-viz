@@ -472,7 +472,7 @@
   },
   "protectedByIndex": true,
   "rebuilt": false,
-  "rpcversion": 11,
+  "rpcversion": 14,
   "startHeight": 103,
   "supplyCapReached": false,
   "unhealthyReason": "",

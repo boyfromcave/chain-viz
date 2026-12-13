@@ -30,9 +30,9 @@ on:
   push:
     # The one branch list: harden/yellowback (P1 hardening), upgrade/vault (the network upgrade),
     # upgrade/vault-in-term (in-term claims, rpcversion 6), upgrade/quantum-vaults (post-quantum owners and the fee structure,
-    # rpcversion 8), main (the branch of record, AGENTS.md rule 2), vaults/kogany-compat (the kogany
+    # rpcversion 8), upgrade/pqready (the PQREADY release, rpcversion 14), main (the branch of record, AGENTS.md rule 2), vaults/kogany-compat (the kogany
     # work's integration branch, workspace kogany plan section 4.2 rule 0).
-    branches: &branches [main, harden/yellowback, upgrade/vault, upgrade/vault-in-term, upgrade/quantum-vaults, vaults/kogany-compat]
+    branches: &branches [main, harden/yellowback, upgrade/vault, upgrade/pqready, upgrade/vault-in-term, upgrade/quantum-vaults, vaults/kogany-compat]
   pull_request:
     branches: *branches
   workflow_dispatch:

@@ -504,7 +504,7 @@ pub struct TxOut {
     pub script_pub_key: Value,
 }
 
-// ---- yed_* shapes (doc/yellowback-rpc-contract.json, rpcversion 11 on upgrade/vault) ----
+// ---- yed_* shapes (doc/yellowback-rpc-contract.json, rpcversion 14 on upgrade/pqready) ----
 
 /// The `rpcversion` whose shapes the typed structs below follow. chain-viz is an observer and
 /// keeps parsing an older node (its typed fields default and it has no `upgrade`); the UI says
@@ -544,11 +544,18 @@ pub struct TxOut {
 /// `"fn-dsa-512"`), and every payee or payout address may be a plain post-quantum address of the
 /// network (`sqf…`/`sqs…`). Field names are unchanged and chain-viz relays the tag untyped, so a 9
 /// or 10 node is modelled as well (its tags are all v1, without `payoutScheme`).
+/// 12 and 13 are the Yugen line (`yugen_getinfo`, a new transaction version group; 13 adds Yugen
+/// free movement's pool cap and `getcoinbasetemplatefor` fields) and 14 is PQREADY (ycash6
+/// `doc/pqready.md`): the upgrade slot before Vault (branch id `50515231`, `"PQReady"` in
+/// `getblockchaininfo.upgrades`) and its two-step coinbase rule (the mining templates' `pqcoinbase`
+/// object, which chain-viz does not read; from step 2 a coinbase pays post-quantum `TX_PQPKH`
+/// outputs only, which [`crate::model::revenue`] already names by their PQ address). None of the
+/// three changes a `yed_*`, `vault_*` or `set_*` shape, so 9 to 14 are all modelled.
 /// Any mix of modelled versions is shown without a warning (a rollout passes through one: the
 /// UI names the versions); only a version outside [`MODELLED_RPC_VERSIONS`] warns.
-pub const KNOWN_RPC_VERSION: u32 = 11;
+pub const KNOWN_RPC_VERSION: u32 = 14;
 /// The versions whose shapes chain-viz models without a warning.
-pub const MODELLED_RPC_VERSIONS: [u32; 3] = [9, 10, 11];
+pub const MODELLED_RPC_VERSIONS: [u32; 6] = [9, 10, 11, 12, 13, 14];
 
 /// The first `rpcversion` whose `yed_getfeepayee` takes no `collateralZat`.
 pub const FEEPAYEE_NO_COLLATERAL_FROM: u32 = 8;
