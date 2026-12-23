@@ -30,7 +30,7 @@ on:
   push:
     # The live line only (2026-12-23, compute); an earlier line runs by hand.
     branches: &branches [upgrade/pqready]
-    paths-ignore: &text ['**/*.md']
+    paths-ignore: &text ['**/*.md', 'contrib/semgrep/findings/**']
   pull_request:
     branches: *branches
     paths-ignore: *text
