@@ -1,7 +1,7 @@
 # chain-viz CI (plan C7; workspace CI/CD design 2026-10-06).
 #
-# Push / PR tier (every push and pull request on the branches below):
-#   check (ubuntu, macos)  fmt, clippy (-D warnings), build, test with the exact Rust release
+# Push / PR tier (a pull request into the live line, and its merge):
+#   check (ubuntu; macOS after a merge)  fmt, clippy (-D warnings), build, test with the exact Rust release
 #                          rust-toolchain.toml pins
 #   audit (ubuntu)         cargo deny (advisories, licences, sources) + cargo audit
 # Tags: release.yml (a tag `v*` builds the release binaries; no cache there, zizmor cache-poisoning).
@@ -28,13 +28,12 @@ name: ci
 
 on:
   push:
-    # The one branch list: harden/yellowback (P1 hardening), upgrade/vault (the network upgrade),
-    # upgrade/vault-in-term (in-term claims, rpcversion 6), upgrade/quantum-vaults (post-quantum owners and the fee structure,
-    # rpcversion 8), upgrade/pqready (the PQREADY release, rpcversion 14), main (the branch of record, AGENTS.md rule 2), vaults/kogany-compat (the kogany
-    # work's integration branch, workspace kogany plan section 4.2 rule 0).
-    branches: &branches [main, harden/yellowback, upgrade/vault, upgrade/pqready, upgrade/vault-in-term, upgrade/quantum-vaults, vaults/kogany-compat]
+    # The live line only (2026-12-23, compute); an earlier line runs by hand.
+    branches: &branches [upgrade/pqready]
+    paths-ignore: &text ['**/*.md']
   pull_request:
     branches: *branches
+    paths-ignore: *text
   workflow_dispatch:
     inputs:
       tier:
@@ -67,7 +66,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS after a merge and by hand only: the crate has no macOS code (one cfg(unix), which Linux
+        # compiles). A release builds on macOS too (release.yml).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

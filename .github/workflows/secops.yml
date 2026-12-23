@@ -5,23 +5,23 @@ name: secops
 # or an issue.
 #
 #   zizmor        every workflow and .github/dependabot.yml, default persona; fails on any finding
-#   gitleaks      PR: the PR's commits, fails on a new leak; nightly / dispatch / push: full history
+#   gitleaks      PR: the PR's commits, fails on a new leak; weekly / dispatch: full history
 #                 (.gitleaksignore holds the triaged public values, each with its reason)
 #   osv-scanner   every lockfile (Cargo.lock, the hash-locked Python tool requirements); fails on a
 #                 known vulnerability not in osv-scanner.toml (each ignore has a reason and an expiry)
 #
-# Rust advisories are also gated by ci.yml `audit` (cargo-deny + cargo-audit on every push and PR); this
+# Rust advisories are also gated by ci.yml `audit` (cargo-deny + cargo-audit on every PR and merge); this
 # workflow does not repeat them. There is no npm lockfile (the UI is plain ES modules with no
 # dependencies, qa/ uses node: built-ins only), so there is no npm audit leg.
 #
 # Tools are pinned to exact releases and checked against the sha256 recorded here (or pip
 # --require-hashes); the same pins across the Yellowback repos.
 on:
-  push:
-    branches: [upgrade/vault, upgrade/pqready]
+  # Compute (2026-12-23): every pull request, and once a week for newly published advisories (the days are
+  # spread over the repositories). No push run: the pull request was scanned.
   pull_request:
   schedule:
-    - cron: '43 3 * * *'
+    - cron: '43 3 * * 3'
   workflow_dispatch:
 
 permissions: {}
