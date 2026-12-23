@@ -248,7 +248,9 @@ impl RevenueModel {
 
     /// The address of an output: `scriptPubKey.addresses[0]`, else encoded from a P2PKH hex, a
     /// `TX_PQPKH` (rpcversion 7: the owner's residual pays `PQPKH(owner)`, quantum spec F-3) or a
-    /// `TX_PQCHANNEL` (under its client, as `yed_listtokens` lists a channel's YED).
+    /// `TX_PQCHANNEL` (under its client, as `yed_listtokens` lists a channel's YED), or a multisig
+    /// output (`pqmultisig:<policy hash>` before the chain is known). A Bonsai output is `pqkeyid:03…`
+    /// unless the node spells its address: on a network without a Bonsai height there is none.
     pub fn address_of(&self, script_pub_key: &Value) -> Option<String> {
         if let Some(a) = script_pub_key.get("addresses").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str) {
             return Some(a.to_string());
@@ -257,10 +259,13 @@ impl RevenueModel {
         let script = hex::decode(hex).ok()?;
         let pq = crate::pq::pqpkh(&script).map(|o| (o, "")).or_else(|| crate::pq::pqchannel(&script).map(|c| ((c.scheme, c.client_hash), "pqchannel:")));
         if let Some(((scheme, h), tag)) = pq {
-            return Some(match self.pq_chain.as_deref().and_then(|c| crate::pq::encode(c, crate::pq::PqCoin::Yec, scheme, &h)) {
+            return Some(match self.pq_chain.as_deref().filter(|_| scheme != crate::pq::SCHEME_BONSAI).and_then(|c| crate::pq::encode(c, crate::pq::PqCoin::Yec, scheme, &h)) {
                 Some(a) => format!("{}{}", tag, a),
                 None => format!("{}pqkeyid:{:02x}{}", tag, scheme, hex::encode(h)),
             });
+        }
+        if let Some(h) = crate::pq::pqmultisig(&script) {
+            return Some(self.pq_chain.as_deref().and_then(|c| crate::pq::encode_multisig(c, &h)).unwrap_or_else(|| format!("pqmultisig:{}", hex::encode(h))));
         }
         let hash = p2pkh_hash(&script)?;
         Some(match self.prefix {
@@ -801,6 +806,21 @@ mod tests {
         // a 39-byte address does not set the 20-byte prefix
         m.learn_prefix(&a);
         assert_eq!(m.address_of(&json!({"hex": "76a9143adc5831726e1b524b0549a1cea8922e01610c7388ac"})).unwrap(), "hash160:3adc5831726e1b524b0549a1cea8922e01610c73");
+    }
+
+    /// Beta7: a multisig output has an address on every chain; a Bonsai output only the address the node spells.
+    #[test]
+    fn beta7_payees() {
+        let mut m = RevenueModel::new(100);
+        let ms = json!({"hex": format!("20{}52c3", "42".repeat(32))});
+        let bonsai = format!("20{}53c2", "43".repeat(32));
+        assert_eq!(m.address_of(&ms).unwrap(), format!("pqmultisig:{}", "42".repeat(32)));
+        m.set_chain("main");
+        let a = m.address_of(&ms).unwrap();
+        assert!(a.starts_with("sqk") && a.len() == 53, "{}", a);
+        assert_eq!(crate::pq::decode_multisig(&a), Some(("main", [0x42; 32])));
+        assert_eq!(m.address_of(&json!({"hex": bonsai})).unwrap(), format!("pqkeyid:03{}", "43".repeat(32)));
+        assert_eq!(m.address_of(&json!({"hex": bonsai, "addresses": ["tqb…"]})).unwrap(), "tqb…");
     }
 
     /// rpcversion 14 (PQREADY's coinbase rule, step 2): the coinbase pays a `TX_PQPKH` output only,

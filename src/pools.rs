@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 /// The pool ids of `transparentPools.pools`, in the node's documented order (display only: an
-/// entry is looked up by id, and an id not listed here is kept as well).
-pub const POOL_IDS: [&str; 5] = ["transparent_ecc", "transparent_pq", "pq_channel", "vault", "vault_intent"];
+/// entry is looked up by id, and an id not listed here is kept as well). `pq_multisig` is beta7's
+/// (rpcversion 15); Bonsai has no pool of its own, it is scheme 3 of `pq_by_scheme`.
+pub const POOL_IDS: [&str; 6] = ["transparent_ecc", "transparent_pq", "pq_multisig", "pq_channel", "vault", "vault_intent"];
 
 /// One part of a split (`pq_by_scheme` or `vault_by_module`): its name and `chainValueZat`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -60,13 +61,20 @@ pub fn transparent_pools(fields: &Map<String, Value>) -> Option<TransparentPools
     if !monitored {
         return Some(TransparentPools::default());
     }
-    let pools = tp.get("pools").and_then(Value::as_array).map(|a| a.iter().filter_map(|e| Some((e.get("id")?.as_str()?.to_string(), zat(e)?))).collect()).unwrap_or_default();
+    let mut pools: BTreeMap<String, i64> = BTreeMap::new();
+    for e in tp.get("pools").and_then(Value::as_array).into_iter().flatten() {
+        let Some(z) = zat(e) else { continue };
+        *pools.entry(e.get("id").and_then(Value::as_str).unwrap_or("unknown").to_string()).or_default() += z;
+    }
+    // an amount is never dropped because its kind is unknown
+    let unnamed = || Some("unknown".to_string());
     let parts = |key: &str, name: &dyn Fn(&Value) -> Option<String>| -> Vec<Part> {
         tp.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|e| Some(Part { name: name(e)?, zat: zat(e)? })).collect()).unwrap_or_default()
     };
-    let pq_by_scheme =
-        parts("pq_by_scheme", &|e| e.get("pqschemename").and_then(Value::as_str).map(str::to_string).or_else(|| e.get("pqscheme").and_then(Value::as_i64).map(|n| format!("scheme {n}"))));
-    let vault_by_module = parts("vault_by_module", &|e| e.get("module").and_then(Value::as_str).or_else(|| e.get("tag").and_then(Value::as_str)).map(str::to_string));
+    let pq_by_scheme = parts("pq_by_scheme", &|e| {
+        e.get("pqschemename").and_then(Value::as_str).map(str::to_string).or_else(|| e.get("pqscheme").and_then(Value::as_i64).map(|n| format!("scheme {n}"))).or_else(unnamed)
+    });
+    let vault_by_module = parts("vault_by_module", &|e| e.get("module").and_then(Value::as_str).or_else(|| e.get("tag").and_then(Value::as_str)).map(str::to_string).or_else(unnamed));
     Some(TransparentPools { monitored, transparent_zat: tp.get("transparent").and_then(zat), pools, pq_by_scheme, vault_by_module })
 }
 
@@ -113,6 +121,35 @@ mod tests {
         let ui = serde_json::to_value(&tp).unwrap();
         assert_eq!(ui["transparentZat"], json!(150_000_000));
         assert_eq!(ui["pqByScheme"][0]["name"], json!("FN-DSA-512"));
+    }
+
+    /// rpcversion 15 (beta7): the multisig pool and the Bonsai row; a part without a name chain-viz knows keeps its amount.
+    #[test]
+    fn beta7_pools_and_unknown_kinds() {
+        let f = fields(json!({ "transparentPools": {
+            "monitored": true,
+            "transparent": { "monitored": true, "chainValueZat": 111 },
+            "pools": [
+                { "id": "transparent_ecc", "monitored": true, "chainValueZat": 10 },
+                { "id": "transparent_pq", "monitored": true, "chainValueZat": 15 },
+                { "id": "pq_multisig", "monitored": true, "chainValueZat": 86 }
+            ],
+            "pq_by_scheme": [
+                { "pqscheme": 1, "pqschemename": "SLH-DSA-SHA2-128s", "monitored": true, "chainValueZat": 1 },
+                { "pqscheme": 2, "pqschemename": "FN-DSA-512", "monitored": true, "chainValueZat": 2 },
+                { "pqscheme": 3, "pqschemename": "Bonsai", "monitored": true, "chainValueZat": 3 },
+                { "pqscheme": 4, "monitored": true, "chainValueZat": 4 },
+                { "monitored": true, "chainValueZat": 5 }
+            ],
+            "vault_by_module": [ { "monitored": true, "chainValueZat": 6 } ]
+        }}));
+        let tp = transparent_pools(&f).unwrap();
+        assert_eq!(tp.pools.get("pq_multisig"), Some(&86));
+        assert_eq!(tp.pools.values().sum::<i64>(), 111);
+        let parts: Vec<(&str, i64)> = tp.pq_by_scheme.iter().map(|p| (p.name.as_str(), p.zat)).collect();
+        assert_eq!(parts, [("SLH-DSA-SHA2-128s", 1), ("FN-DSA-512", 2), ("Bonsai", 3), ("scheme 4", 4), ("unknown", 5)]);
+        assert_eq!(parts.iter().map(|p| p.1).sum::<i64>(), tp.pools["transparent_pq"]);
+        assert_eq!(tp.vault_by_module, vec![Part { name: "unknown".into(), zat: 6 }]);
     }
 
     #[test]
