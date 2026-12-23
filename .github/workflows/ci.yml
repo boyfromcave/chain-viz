@@ -12,13 +12,13 @@
 #                          live instance. The smoke needs live data: on the recorded fixture
 #                          session (--replay tests/fixtures/session-reorg2.jsonl) its revenue and
 #                          vault checks fail, so it is not a push-tier step.
-# kogany leg (report-only; a push to vaults/kogany-compat, or workflow_dispatch with tier=kogany):
+# kogany leg (report-only; workflow_dispatch with tier=kogany only):
 #   kogany (ubuntu-24.04)  qa/kogany-leg.sh: chain-viz with a regtest kogany node (the third node line,
 #                          workspace kogany plan W9-c) as its only node, kept on a chain by the ycash6
 #                          test rig (qa/kogany-rig.py), and the UI smoke. koganyd is kogany's
 #                          koganyd-bin artifact at KOGANY_REF (the workspace's
 #                          docs/plans/kogany/ci-design.md contract), else built at that commit;
-#                          ycashd is ycash6's node-bin of vaults/kogany-compat.
+#                          ycashd is ycash6's node-bin of upgrade/pqready.
 #
 # Audit 2026-10-01: every action is pinned to a commit SHA (H-15; the comment carries the tag it
 # was taken from — bump both together), the toolchain is the exact pinned release (H-16/I-8),
@@ -241,17 +241,17 @@ jobs:
   # only, as in devnet).
   kogany:
     # Cache poisoning (code scanning): a downloaded artifact runs here, so only the repository owner starts it.
-    if: ((github.event_name == 'push' && github.ref_name == 'vaults/kogany-compat') || (github.event_name == 'workflow_dispatch' && inputs.tier == 'kogany')) && github.actor == github.repository_owner
+    if: github.event_name == 'workflow_dispatch' && inputs.tier == 'kogany' && github.actor == github.repository_owner
     name: kogany (report-only)
     needs: check
     continue-on-error: true
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      # kogany vaults/kogany-compat at W5-f (the YED module registered: the real index answers)
-      KOGANY_REF: dd834da8b77e882b9e6a00b3ce70f2b30b930c37
+      # kogany upgrade/pqready at a3fae43dd (rpcversion 14; its kogany-bin push run holds koganyd-bin)
+      KOGANY_REF: a3fae43dd4b1c3b35f97a2ea5e02699133808b44
       YCASH6_REPO: boyfromcave/ycash6
-      YCASH6_BRANCH: vaults/kogany-compat
+      YCASH6_BRANCH: upgrade/pqready
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -283,7 +283,7 @@ jobs:
         with:
           repository: boyfromcave/kogany
           # The literal of KOGANY_REF (bump both): a fixed commit, checked in "koganyd runs here".
-          ref: dd834da8b77e882b9e6a00b3ce70f2b30b930c37
+          ref: a3fae43dd4b1c3b35f97a2ea5e02699133808b44
           path: kogany
           persist-credentials: false
           sparse-checkout: ${{ steps.koganyd.outputs.got == 'true' && '.github/actions/setup-zakura-build' || '' }}
@@ -305,7 +305,7 @@ jobs:
           [ "$(git -C kogany rev-parse HEAD)" = "$KOGANY_REF" ] || { echo "::error::the kogany checkout differs from KOGANY_REF"; exit 1; }
           if ldd "$KOGANYD" | grep 'not found'; then echo "::error::koganyd needs a library this runner lacks"; exit 1; fi
           "$KOGANYD" --version
-      - name: ycashd from ycash6's node-bin (vaults/kogany-compat)
+      - name: ycashd from ycash6's node-bin (upgrade/pqready)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -325,7 +325,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ env.YCASH6_REPO }}
-          ref: vaults/kogany-compat # the literal of YCASH6_BRANCH
+          ref: upgrade/pqready # the literal of YCASH6_BRANCH
           path: ycash6
           persist-credentials: false
           sparse-checkout: zcutil
