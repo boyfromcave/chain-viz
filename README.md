@@ -42,7 +42,7 @@ signer set who sign prices.
   the Yellowback and vault panels, a `ycashd` built from the `upgrade/vault` branch of
   [ycash-dd](https://github.com/boyfromcave/ycash-dd) or
   [ycash6](https://github.com/boyfromcave/ycash6) (the ycash6 pre-releases, `v6.22.0-beta2` on),
-  speaking Yellowback `rpcversion` 9 to 14 (an older node is shown with a warning; see [rpcversion](#rpcversion)).
+  speaking Yellowback `rpcversion` 9 to 15 (an older node is shown with a warning; see [rpcversion](#rpcversion)).
   `koganyd`, the Rust node line, is exercised by a report-only CI leg (see [CI](#ci)).
 - **Try it:** the node's devnet starts chain-viz for you; see
   [Run against the devnet](#run-against-the-devnet).
@@ -256,7 +256,7 @@ fees, median age, transactions older than 2 blocks (a pool filtering it, or a fe
 policy), *partial* = present on some nodes but not all (propagation, or a stock node refusing
 what it does not understand).
 
-**Yellowback health** — a state ribbon (`healthy`, `mintRequiresArmed`, a warning pill when a node reports an `rpcversion` outside 9 to 14, and a plain pill naming the versions when the nodes mix modelled ones (a rollout), the post-quantum parameters (`params.pq`: owner schemes, the Falcon height, `feeRateZatPerKB`; rpcversion 7), the fee structure (`params.fees`: the protocol fee bands of the debt at `pMint` with the floor and attestor share, the network $/KB rates at the attested tip price with the floor and cap; `params.maxMintCents`; `params.supplyCap` with the per-vault share; rpcversion 8), the claim rule (`claims IN TERM` when `params.inTermClaims`, θ `claimThresholdBps`, the early-redeem fee `earlyRedeemFeeBps` per class A/B/C — of the debt at `pMint` from rpcversion 8, of the collateral before — the claim delay), the vault
+**Yellowback health** — a state ribbon (`healthy`, `mintRequiresArmed`, a warning pill when a node reports an `rpcversion` outside 9 to 15, and a plain pill naming the versions when the nodes mix modelled ones (a rollout), the post-quantum parameters (`params.pq`: owner schemes, the Falcon height, `feeRateZatPerKB`; rpcversion 7), the fee structure (`params.fees`: the protocol fee bands of the debt at `pMint` with the floor and attestor share, the network $/KB rates at the attested tip price with the floor and cap; `params.maxMintCents`; `params.supplyCap` with the per-vault share; rpcversion 8), the claim rule (`claims IN TERM` when `params.inTermClaims`, θ `claimThresholdBps`, the early-redeem fee `earlyRedeemFeeBps` per class A/B/C — of the debt at `pMint` from rpcversion 8, of the collateral before — the claim delay), the vault
 upgrade from `yed_getinfo.upgrade` (status, branch ID, activation height, claim delay, the YED
 attestor set), arming `UNARMED → TRIGGERED → ARMED`, minting with its reason — a halt-mask bit, or
 `UNARMED` when `mintRequiresArmed` holds and the tip is not ARMED (no bit is set then; the node
@@ -457,9 +457,12 @@ YecWallet or the CLI.
 
 ## rpcversion
 
-chain-viz models `yed_*` at **rpcversion 9 to 14** (`KNOWN_RPC_VERSION` and `MODELLED_RPC_VERSIONS` in
+chain-viz models `yed_*` at **rpcversion 9 to 15** (`KNOWN_RPC_VERSION` and `MODELLED_RPC_VERSIONS` in
 `src/rpc.rs`). Any mix of those across the nodes is modelled too (a rollout passes through one; the ribbon names the
-versions without a warning); only a version outside them warns. rpcversion 14 is PQREADY (ycash6 `doc/pqready.md`):
+versions without a warning); only a version outside them warns. rpcversion 15 is beta7 (Bonsai,
+shared signatures, Falcon multisig): the `pq_multisig` pool and the Bonsai row in `transparentPools`, and signature
+bytes of both forms, are counted; an output is named by its multisig address, and by its Bonsai address where the node
+spells one (a network without a Bonsai height has none, so the key hash is shown). rpcversion 14 is PQREADY (ycash6 `doc/pqready.md`):
 the upgrade slot before Vault (branch id `50515231`) and its two-step coinbase rule; 12 and 13 are the Yugen line.
 None of them changes a `yed_*`, `vault_*` or `set_*` shape. A post-quantum coinbase output (`TX_PQPKH`, the only kind
 a coinbase may pay from PQREADY's step 2) is attributed to its post-quantum address like any other PQPKH payee; the
@@ -480,7 +483,7 @@ and the Per pool table marks a post-quantum key with its scheme. A 9 or 10 node'
 `docs/plans/beta3/beta3-plan.md` R-1, decision B3-D5): no `yed_*` shape chain-viz reads changed; the one addition it
 shows is `getblock`'s `transparentPools`, the transparent value pool split by address type (`src/pools.rs`, every entry
 read by `id`, `pqscheme` or `module`, never by position): the block tooltip gives `transparent_ecc`,
-`transparent_pq` (with `pq_by_scheme`), `pq_channel`, `vault`, `vault_intent` and `vault_by_module`, says "not
+`transparent_pq` (with `pq_by_scheme`), `pq_multisig`, `pq_channel`, `vault`, `vault_intent` and `vault_by_module`, says "not
 monitored" for a block the node's index does not cover yet, and shows nothing on a 9 node, which has no such object.
 chain-viz reads no `valuePools` entry. rpcversion 9 is
 decision D-9 (the workspace's `docs/plans/yellowback-pq-prefix-rpc-delta.md` §4.12, quantum spec §4.1) puts the
@@ -501,7 +504,7 @@ and a 53-character `ownerAddress`; `ownerPubKey` / `ownerKeyId` are gone), a MIN
 scheme ‖ key hash at payload offsets 17..49; every other type stays version 3, and `src/classify.rs` accepts a MINT
 at either version, so it observes both lines), `yed_getinfo.params.pq` carries the schemes, the Falcon height and
 the size-priced fee rate; the vault primitive lists `owner` (a pqkeyid) and `ownerscheme`, to which `/api/vaults`
-adds `owneraddress` and `ownerschemename`. A `TX_PQPKH` output (`20 <keyHash> 51|52 c2`) is a payee by its plain-YEC
+adds `owneraddress` and `ownerschemename`. A `TX_PQPKH` output (`20 <keyHash> 51|52|53 c2`) is a payee by its plain-YEC
 PQ address (`sqf…`/`sqs…`, `tq…`, `rq…`, what `getblock` spells), a `TX_PQCHANNEL` output by `pqchannel:` and its client's;
 an input carrying the chunked PQ signature stack counts toward a block's `pqBytes` (its share of the block is in the
 block tooltip) and an owner spend's `pqscheme` (`src/pq.rs`). rpcversion 6 is the in-term claims line

@@ -25,9 +25,10 @@ const pct = (bps) => (bps === null || bps === undefined ? '–' : `${(bps / 100)
 // change (getblock.transparentPools, shown in the chain panel's block tooltip). rpcversion 11 (beta4): tag v2, a
 // post-quantum payout key in the coinbase tag (yed_gettag.version / payoutScheme), PQ payees in every payee field.
 // rpcversion 12 and 13 (Yugen) and 14 (PQREADY, the upgrade before Vault, and its coinbase rule): no yed_* shape change.
-// 9 to 14 are modelled, alone or mixed (a rollout passes through a mix: the ribbon names the versions without
+// rpcversion 15 (beta7: Bonsai, shared signatures, Falcon multisig, getblockchaininfo.pqfeatures): no yed_* shape change.
+// 9 to 15 are modelled, alone or mixed (a rollout passes through a mix: the ribbon names the versions without
 // a warning); any other version (an older node spells PQ addresses the pre-D-9 way) warns.
-const KNOWN_RPCVERSIONS = [9, 10, 11, 12, 13, 14];   // 11: beta4 (tag v2, PQ payees; no field renamed); 12-13: Yugen, 14: PQREADY (no yed_* shape change)
+const KNOWN_RPCVERSIONS = [9, 10, 11, 12, 13, 14, 15];   // 11: beta4 (tag v2, PQ payees; no field renamed); 12-13: Yugen, 14: PQREADY, 15: beta7 (no yed_* shape change)
 function thresholds(info) {
   const p = info?.params || {};
   return { theta: p.claimThresholdBps ?? 11000, emerg: p.attest?.emergencyRatioBps ?? 10500, inTerm: p.inTermClaims === true, fees: p.earlyRedeemFeeBps || [], claimDelay: p.claimDelay };

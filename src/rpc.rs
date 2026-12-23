@@ -504,7 +504,7 @@ pub struct TxOut {
     pub script_pub_key: Value,
 }
 
-// ---- yed_* shapes (doc/yellowback-rpc-contract.json, rpcversion 14 on upgrade/pqready) ----
+// ---- yed_* shapes (doc/yellowback-rpc-contract.json, rpcversion 15 on upgrade/pqready) ----
 
 /// The `rpcversion` whose shapes the typed structs below follow. chain-viz is an observer and
 /// keeps parsing an older node (its typed fields default and it has no `upgrade`); the UI says
@@ -550,12 +550,15 @@ pub struct TxOut {
 /// `getblockchaininfo.upgrades`) and its two-step coinbase rule (the mining templates' `pqcoinbase`
 /// object, which chain-viz does not read; from step 2 a coinbase pays post-quantum `TX_PQPKH`
 /// outputs only, which [`crate::model::revenue`] already names by their PQ address). None of the
-/// three changes a `yed_*`, `vault_*` or `set_*` shape, so 9 to 14 are all modelled.
+/// three changes a `yed_*`, `vault_*` or `set_*` shape.
+/// 15 is beta7: `getblockchaininfo.pqfeatures`, the Bonsai scheme and Falcon multisig in outputs, addresses
+/// and `transparentPools` (`pq_multisig`, a scheme-3 row), again no `yed_*` shape change, so 9 to 15 are all
+/// modelled.
 /// Any mix of modelled versions is shown without a warning (a rollout passes through one: the
 /// UI names the versions); only a version outside [`MODELLED_RPC_VERSIONS`] warns.
-pub const KNOWN_RPC_VERSION: u32 = 14;
+pub const KNOWN_RPC_VERSION: u32 = 15;
 /// The versions whose shapes chain-viz models without a warning.
-pub const MODELLED_RPC_VERSIONS: [u32; 6] = [9, 10, 11, 12, 13, 14];
+pub const MODELLED_RPC_VERSIONS: [u32; 7] = [9, 10, 11, 12, 13, 14, 15];
 
 /// The first `rpcversion` whose `yed_getfeepayee` takes no `collateralZat`.
 pub const FEEPAYEE_NO_COLLATERAL_FROM: u32 = 8;
@@ -861,7 +864,8 @@ mod tests {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rpc-contract-samples.json")).unwrap();
         let v: Value = serde_json::from_str(&text).unwrap();
         let info: YedInfo = serde_json::from_value(v["yed_getinfo"].clone()).unwrap();
-        assert_eq!((info.height, info.rpcversion, info.start_height), (331, KNOWN_RPC_VERSION, 103));
+        // the samples were recorded from an rpcversion 14 node; 15 changes no `yed_*` shape
+        assert_eq!((info.height, info.rpcversion, info.start_height), (331, 14, 103));
         let up = info.upgrade.as_ref().expect("rpcversion 5 carries the upgrade object");
         // rpcversion 8 (the fee structure): params.fees / maxMintCents / supplyCap, feeMinZat and feeBps gone
         for gone in ["feeMinZat", "feeBps"] {

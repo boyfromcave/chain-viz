@@ -8,6 +8,10 @@
 //! Display only: the node stays the authority (`Solver`, `ycash-dd/src/script/standard.cpp`).
 //!
 //! - `TX_PQPKH` (spec §2.1): `20 <keyHash:32> 51|52 c2`, 35 bytes (`OP_1`/`OP_2` is the scheme).
+//!   Beta7 adds scheme 3, Bonsai (`20 <keyHash:32> 53 c2`, spec §2.1a): coins only. It never owns a
+//!   vault or a channel, so [`parse_pqkeyid`] and [`pqchannel`] stay at schemes 1 and 2.
+//! - `TX_PQMULTISIG` (beta7, `docs/plans/yellowback-pq-multisig-spec.md` §3.2): `20 <policyHash:32> 52 c3`,
+//!   a Falcon k-of-n; its spend is `4k + 1` pushes, the last one the policy (§3.3).
 //! - `TX_PQCHANNEL` (spec header, D-Q-19): `63 20<h> 5n c2 69 21<serverKey:33> ac 67 <refundHeight>
 //!   b1 75 20<h> 5n c2 68`, both client slots byte-identical, 112–117 bytes.
 //! - A `pqkeyid` is `scheme ‖ keyHash` (66 hex digits), the bytes a V pushes and a v4 MINT carries.
@@ -16,14 +20,19 @@
 //!   (`sqf…`/`sqs…`, `tqf…`/`tqs…`, `rqf…`/`rqs…`, D-Q-20, what `getblock`'s
 //!   `scriptPubKey.addresses` spells for a PQPKH output, `key_io.cpp`) and the PQ Yellowback
 //!   address (`ybf…`/`ybs…`, `ytf…`/`yts…`, `yrf…`/`yrs…`, spec §4 and D-Q-21, what `ownerAddress`
-//!   and the wallet RPC that makes a new owner key spell).
+//!   and the wallet RPC that makes a new owner key spell). Beta7 adds Bonsai (`sqb…`/`tqb…`/`rqb…`,
+//!   spec §4.1a) and multisig (`sqk…`/`tqk…`/`rqk…`), both plain YEC only. A network without a Bonsai
+//!   height has no Bonsai address: whether one is valid is the node's answer, so chain-viz decodes the
+//!   form but never spells a Bonsai address the node did not (`RevenueModel::address_of`).
 
 use sha2::{Digest, Sha256};
 
 pub const SCHEME_SLH_DSA_SHA2_128S: u8 = 0x01;
 pub const SCHEME_FN_DSA_512: u8 = 0x02;
+pub const SCHEME_BONSAI: u8 = 0x03;
 const OP_1: u8 = 0x51;
 const OP_2: u8 = 0x52;
+const OP_3: u8 = 0x53;
 const OP_IF: u8 = 0x63;
 const OP_ELSE: u8 = 0x67;
 const OP_ENDIF: u8 = 0x68;
@@ -32,12 +41,14 @@ const OP_DROP: u8 = 0x75;
 const OP_CHECKSIG: u8 = 0xac;
 const OP_CHECKLOCKTIMEVERIFY: u8 = 0xb1;
 pub const OP_CHECKPQSIG: u8 = 0xc2;
+pub const OP_CHECKPQMULTISIG: u8 = 0xc3;
 
 /// `pq::PubKeySize` / `pq::SigSize` without the hashtype byte (`src/crypto/pq/scheme.h`).
 pub fn pubkey_size(scheme: u8) -> usize {
     match scheme {
         SCHEME_SLH_DSA_SHA2_128S => 32,
         SCHEME_FN_DSA_512 => 897,
+        SCHEME_BONSAI => 40,
         _ => 0,
     }
 }
@@ -45,6 +56,7 @@ pub fn sig_size(scheme: u8) -> usize {
     match scheme {
         SCHEME_SLH_DSA_SHA2_128S => 7856,
         SCHEME_FN_DSA_512 => 666,
+        SCHEME_BONSAI => 7812,
         _ => 0,
     }
 }
@@ -54,11 +66,21 @@ pub fn scheme_name(scheme: u8) -> Option<&'static str> {
     match scheme {
         SCHEME_SLH_DSA_SHA2_128S => Some("SLH-DSA-SHA2-128s"),
         SCHEME_FN_DSA_512 => Some("FN-DSA-512"),
+        SCHEME_BONSAI => Some("Bonsai"),
         _ => None,
     }
 }
 
-fn scheme_op(b: u8) -> Option<u8> {
+/// The scheme of a coin (`pq::IsPlainScheme`: 1, 2 and 3).
+fn plain_scheme_op(b: u8) -> Option<u8> {
+    match b {
+        OP_3 => Some(SCHEME_BONSAI),
+        _ => known_scheme_op(b),
+    }
+}
+
+/// The scheme of a channel's client (`pq::IsKnownScheme`: 1 and 2, unchanged by beta7).
+fn known_scheme_op(b: u8) -> Option<u8> {
     match b {
         OP_1 => Some(SCHEME_SLH_DSA_SHA2_128S),
         OP_2 => Some(SCHEME_FN_DSA_512),
@@ -71,7 +93,25 @@ pub fn pqpkh(script: &[u8]) -> Option<(u8, [u8; 32])> {
     if script.len() != 35 || script[0] != 0x20 || script[34] != OP_CHECKPQSIG {
         return None;
     }
-    Some((scheme_op(script[33])?, script[1..33].try_into().ok()?))
+    Some((plain_scheme_op(script[33])?, script[1..33].try_into().ok()?))
+}
+
+/// A `TX_PQMULTISIG` script's policy hash (exact match, multisig spec §3.6).
+pub fn pqmultisig(script: &[u8]) -> Option<[u8; 32]> {
+    if script.len() != 35 || script[0] != 0x20 || script[33] != OP_2 || script[34] != OP_CHECKPQMULTISIG {
+        return None;
+    }
+    script[1..33].try_into().ok()
+}
+
+/// `(k, n)` of a well-formed multisig policy (`k ‖ n ‖ n × 32`, hashes strictly ascending, §3.2).
+pub fn multisig_policy(p: &[u8]) -> Option<(usize, usize)> {
+    let (k, n) = (*p.first()? as usize, *p.get(1)? as usize);
+    if !(1..=16).contains(&n) || k < 1 || k > n || p.len() != 2 + 32 * n {
+        return None;
+    }
+    let hashes: Vec<&[u8]> = p[2..].chunks(32).collect();
+    hashes.windows(2).all(|w| w[0] < w[1]).then_some((k, n))
 }
 
 /// The parts of a `TX_PQCHANNEL` output.
@@ -92,7 +132,7 @@ pub fn pqchannel(s: &[u8]) -> Option<PqChannel> {
     if s[0] != OP_IF || s[1] != 0x20 || s[35] != OP_CHECKPQSIG || s[36] != OP_VERIFY || s[37] != 0x21 || s[71] != OP_CHECKSIG || s[72] != OP_ELSE {
         return None;
     }
-    let scheme = scheme_op(s[34])?;
+    let scheme = known_scheme_op(s[34])?;
     if s[38] != 0x02 && s[38] != 0x03 {
         return None;
     }
@@ -117,10 +157,10 @@ pub fn pqchannel(s: &[u8]) -> Option<PqChannel> {
     Some(PqChannel { scheme, client_hash: s[2..34].try_into().ok()?, server_key: s[38..71].try_into().ok()?, refund_height: height as u32 })
 }
 
-/// A `pqkeyid` (`scheme ‖ keyHash`, 66 hex digits) of a registered scheme.
+/// A `pqkeyid` (`scheme ‖ keyHash`, 66 hex digits) of a scheme that may own a vault: 1 or 2, never Bonsai.
 pub fn parse_pqkeyid(hex_id: &str) -> Option<(u8, [u8; 32])> {
     let b = hex::decode(hex_id).ok()?;
-    if b.len() != 33 || scheme_name(b[0]).is_none() {
+    if b.len() != 33 || !matches!(b[0], SCHEME_SLH_DSA_SHA2_128S | SCHEME_FN_DSA_512) {
         return None;
     }
     Some((b[0], b[1..].try_into().ok()?))
@@ -138,8 +178,9 @@ pub enum PqCoin {
 /// (`getblockchaininfo.chain`, coin, scheme), so the prefix names the scheme (`f` FN-DSA-512, `s`
 /// SLH-DSA-SHA2-128s). One table for both directions; the node's `PlainPQAddressVersions` and
 /// Yellowback `pqAddressVersions` (ycash-dd / ycash6 `up/b2-pq-prefix`). The pre-D-9 form
-/// (2-byte version ‖ scheme ‖ keyHash) is not in it and does not decode.
-pub const PQ_VERSIONS: [([u8; 3], &str, PqCoin, u8); 12] = [
+/// (2-byte version ‖ scheme ‖ keyHash) is not in it and does not decode. Bonsai (`b`) has a plain-YEC
+/// form only (spec §4.1a); the reserved `ybb…`/`ytb…`/`yrb…` are left out, so they do not decode.
+pub const PQ_VERSIONS: [([u8; 3], &str, PqCoin, u8); 15] = [
     ([0x4D, 0xDD, 0x04], "main", PqCoin::Yec, SCHEME_FN_DSA_512),           // sqf…
     ([0x4D, 0xDE, 0x6A], "main", PqCoin::Yec, SCHEME_SLH_DSA_SHA2_128S),    // sqs…
     ([0x4F, 0x65, 0x19], "test", PqCoin::Yec, SCHEME_FN_DSA_512),           // tqf…
@@ -152,7 +193,14 @@ pub const PQ_VERSIONS: [([u8; 3], &str, PqCoin, u8); 12] = [
     ([0x57, 0x23, 0x30], "test", PqCoin::Yed, SCHEME_SLH_DSA_SHA2_128S),    // yts…
     ([0x57, 0x14, 0x44], "regtest", PqCoin::Yed, SCHEME_FN_DSA_512),        // yrf…
     ([0x57, 0x15, 0xAA], "regtest", PqCoin::Yed, SCHEME_SLH_DSA_SHA2_128S), // yrs…
+    ([0x4D, 0xDC, 0x8C], "main", PqCoin::Yec, SCHEME_BONSAI),               // sqb…
+    ([0x4F, 0x64, 0xA1], "test", PqCoin::Yec, SCHEME_BONSAI),               // tqb…
+    ([0x4C, 0x54, 0x77], "regtest", PqCoin::Yec, SCHEME_BONSAI),            // rqb…
 ];
+
+/// The multisig address versions (multisig spec §3.7): `sqk…`, `tqk…`, `rqk…`. The payload is a
+/// policy hash, never a key hash, so they are kept apart from [`PQ_VERSIONS`].
+pub const MULTISIG_VERSIONS: [([u8; 3], &str); 3] = [([0x4D, 0xDD, 0x99], "main"), ([0x4F, 0x65, 0xAE], "test"), ([0x4C, 0x55, 0x84], "regtest")];
 
 /// The 3-byte version of a PQ address on `chain` (`getblockchaininfo.chain`); `None` for another
 /// chain or an unregistered scheme.
@@ -167,17 +215,25 @@ pub fn has_versions(chain: &str) -> bool {
 
 /// Base58Check(version ‖ keyHash), 53 characters; `None` where [`version`] is.
 pub fn encode(chain: &str, coin: PqCoin, scheme: u8, hash: &[u8; 32]) -> Option<String> {
+    Some(to_base58check(version(chain, coin, scheme)?, hash))
+}
+
+/// The address of a multisig policy hash on `chain`; `None` for another chain.
+pub fn encode_multisig(chain: &str, policy_hash: &[u8; 32]) -> Option<String> {
+    MULTISIG_VERSIONS.iter().find(|(_, c)| *c == chain).map(|(v, _)| to_base58check(*v, policy_hash))
+}
+
+fn to_base58check(version: [u8; 3], hash: &[u8; 32]) -> String {
     let mut p = Vec::with_capacity(39);
-    p.extend_from_slice(&version(chain, coin, scheme)?);
+    p.extend_from_slice(&version);
     p.extend_from_slice(hash);
     let check = Sha256::digest(Sha256::digest(&p));
     p.extend_from_slice(&check[..4]);
-    Some(bs58::encode(p).into_string())
+    bs58::encode(p).into_string()
 }
 
-/// A PQ address's chain, coin, scheme and key hash: 35 bytes under a version of [`PQ_VERSIONS`],
-/// checksum checked; `None` for anything else.
-pub fn decode(addr: &str) -> Option<(&'static str, PqCoin, u8, [u8; 32])> {
+/// The 3-byte version and 32-byte hash of a Base58Check string, checksum checked.
+fn from_base58check(addr: &str) -> Option<([u8; 3], [u8; 32])> {
     let b = bs58::decode(addr).into_vec().ok()?;
     if b.len() != 39 {
         return None;
@@ -186,8 +242,21 @@ pub fn decode(addr: &str) -> Option<(&'static str, PqCoin, u8, [u8; 32])> {
     if check[..4] != b[35..] {
         return None;
     }
-    let (_, chain, coin, scheme) = PQ_VERSIONS.iter().find(|(v, ..)| v[..] == b[..3])?;
-    Some((chain, *coin, *scheme, b[3..35].try_into().ok()?))
+    Some((b[..3].try_into().ok()?, b[3..35].try_into().ok()?))
+}
+
+/// A PQ address's chain, coin, scheme and key hash: 35 bytes under a version of [`PQ_VERSIONS`],
+/// checksum checked; `None` for anything else.
+pub fn decode(addr: &str) -> Option<(&'static str, PqCoin, u8, [u8; 32])> {
+    let (version, hash) = from_base58check(addr)?;
+    let (_, chain, coin, scheme) = PQ_VERSIONS.iter().find(|(v, ..)| *v == version)?;
+    Some((chain, *coin, *scheme, hash))
+}
+
+/// A multisig address's chain and policy hash; `None` for anything else.
+pub fn decode_multisig(addr: &str) -> Option<(&'static str, [u8; 32])> {
+    let (version, hash) = from_base58check(addr)?;
+    MULTISIG_VERSIONS.iter().find(|(v, _)| *v == version).map(|(_, c)| (*c, hash))
 }
 
 fn pushes(script: &[u8]) -> Option<Vec<(u8, &[u8])>> {
@@ -212,8 +281,14 @@ fn pushes(script: &[u8]) -> Option<Vec<(u8, &[u8])>> {
     Some(out)
 }
 
-fn small_int(op: u8) -> Option<usize> {
-    (OP_1..=0x60).contains(&op).then(|| (op - 0x50) as usize)
+/// A chunk count: `OP_1`…`OP_16`, or the same number as a one-byte push, which a block may hold
+/// too (minimal pushes are relay policy; `count-not-minimal` in `pq_bonsai_vectors.json`).
+fn small_int(el: &(u8, &[u8])) -> Option<usize> {
+    match el {
+        (op @ OP_1..=0x60, _) => Some((op - 0x50) as usize),
+        (_, [n @ 1..=16]) => Some(*n as usize),
+        _ => None,
+    }
 }
 
 /// The scheme of a chunked PQ signature stack (`<sig_1>…<sig_s> <s> <pk_1>…<pk_p> <p>`, quantum
@@ -223,16 +298,17 @@ fn small_int(op: u8) -> Option<usize> {
 pub fn scriptsig_scheme(script_sig: &[u8]) -> Option<u8> {
     let el = pushes(script_sig)?;
     for j in 0..el.len() {
-        let Some(p) = small_int(el[j].0) else { continue };
+        let Some(p) = small_int(&el[j]) else { continue };
         let Some(pk_start) = j.checked_sub(p) else { continue };
         let pk_len: usize = el[pk_start..j].iter().map(|e| e.1.len()).sum();
         let scheme = match (p, pk_len) {
             (1, 32) => SCHEME_SLH_DSA_SHA2_128S,
             (2, 897) => SCHEME_FN_DSA_512,
+            (1, 40) => SCHEME_BONSAI,
             _ => continue,
         };
         let Some(s_at) = pk_start.checked_sub(1) else { continue };
-        let Some(s) = small_int(el[s_at].0) else { continue };
+        let Some(s) = small_int(&el[s_at]) else { continue };
         let Some(sig_start) = s_at.checked_sub(s) else { continue };
         let sig_len: usize = el[sig_start..s_at].iter().map(|e| e.1.len()).sum();
         if sig_len == sig_size(scheme) + 1 {
@@ -242,7 +318,18 @@ pub fn scriptsig_scheme(script_sig: &[u8]) -> Option<u8> {
     None
 }
 
-/// The scriptSig bytes of a block's inputs that carry a PQ signature stack (from `getblock … 2`).
+/// `(k, n)` of a multisig spend's scriptSig (multisig spec §3.3): for each of `k` signers the chunks
+/// 520, 147 (signature) and 520, 377 (key), then the policy. `None` for anything else.
+pub fn multisig_scriptsig(script_sig: &[u8]) -> Option<(usize, usize)> {
+    let el = pushes(script_sig)?;
+    let (policy, signers) = el.split_last()?;
+    let (k, n) = multisig_policy(policy.1)?;
+    let sizes = [520, 147, 520, 377];
+    (signers.len() == 4 * k && signers.iter().zip(sizes.iter().cycle()).all(|(e, s)| e.1.len() == *s)).then_some((k, n))
+}
+
+/// The scriptSig bytes of a block's inputs that carry a PQ signature stack or a multisig spend (from
+/// `getblock … 2`). The later inputs of a shared-signature group (beta7) carry no scriptSig: they add nothing.
 pub fn block_pq_bytes(b: &crate::rpc::BlockFull) -> u64 {
     let mut n = 0u64;
     for t in &b.tx {
@@ -252,7 +339,7 @@ pub fn block_pq_bytes(b: &crate::rpc::BlockFull) -> u64 {
             if h.len() < 2 * 1500 {
                 continue;
             }
-            if let Some(bytes) = hex::decode(h).ok().filter(|b| scriptsig_scheme(b).is_some()) {
+            if let Some(bytes) = hex::decode(h).ok().filter(|b| scriptsig_scheme(b).is_some() || multisig_scriptsig(b).is_some()) {
                 n += bytes.len() as u64;
             }
         }
@@ -319,8 +406,9 @@ pub mod tests {
         assert_eq!(s.len(), 35);
         assert_eq!(pqpkh(&s), Some((1, [7; 32])));
         assert_eq!(pqpkh(&pqpkh_script(2, [7; 32])), Some((2, [7; 32])));
-        // scheme 3, the 36-byte `01 01` form and a short script are not PQPKH
-        assert_eq!(pqpkh(&pqpkh_script(3, [7; 32])), None);
+        assert_eq!(pqpkh(&pqpkh_script(3, [7; 32])), Some((3, [7; 32])));
+        // scheme 4, the 36-byte `01 01` form and a short script are not PQPKH
+        assert_eq!(pqpkh(&pqpkh_script(4, [7; 32])), None);
         let mut long = vec![0x20];
         long.extend_from_slice(&[7; 32]);
         long.extend_from_slice(&[0x01, 0x01, OP_CHECKPQSIG]);
@@ -337,6 +425,8 @@ pub mod tests {
         assert_eq!(c.server_key[0], 0x02);
         assert_eq!(pqchannel(&channel_script(2, [9; 32], &[0x10])).unwrap().refund_height, 16);
         assert_eq!(channel_script(2, [9; 32], &[0x10]).len(), 113);
+        // a channel's client is never Bonsai
+        assert!(pqchannel(&channel_script(3, [9; 32], &[0x10])).is_none());
         // non-minimal, negative, zero, two different client slots
         assert!(pqchannel(&channel_script(1, [9; 32], &[0x10, 0x00])).is_none());
         assert!(pqchannel(&channel_script(1, [9; 32], &[0x81])).is_none());

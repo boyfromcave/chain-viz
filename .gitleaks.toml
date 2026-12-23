@@ -1,0 +1,9 @@
+# gitleaks configuration (the `gitleaks` job of .github/workflows/secops.yml; SECURITY-CI.md).
+# The default rule set, plus a path allowlist of two vector files, nothing else under tests/fixtures.
+# Individual accepted findings live in .gitleaksignore.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Beta7 test vectors copied unchanged from ycash6 (pq_bonsai_vectors.json) and the workspace (pq_multisig_static.json): fixed test seeds, keys, signatures and addresses; never keys of a live network."
+paths = ['''^tests/fixtures/pq_(bonsai_vectors|multisig_static)\.json$''']

@@ -130,7 +130,7 @@ export function attestorExit(a, attest, nextHeight) {
 // Beta3 (rpcversion 10): a block's transparent value pool by address type (the collector's transparentPools, from
 // getblock's object of that name, every entry read by id). '' on an older node (no such object); a block the node's
 // index does not cover yet says so.
-export const TRANSPARENT_POOL_NAMES = [['transparent_ecc', 'ECC'], ['transparent_pq', 'post-quantum'], ['pq_channel', 'PQ channels'], ['vault', 'vaults'], ['vault_intent', 'vault intents']];
+export const TRANSPARENT_POOL_NAMES = [['transparent_ecc', 'ECC'], ['transparent_pq', 'post-quantum'], ['pq_multisig', 'PQ multisig'], ['pq_channel', 'PQ channels'], ['vault', 'vaults'], ['vault_intent', 'vault intents']];
 export function transparentPoolsText(tp) {
   if (!tp) return '';
   if (!tp.monitored) return 'transparent by type: not monitored (the node has not indexed this block)';
