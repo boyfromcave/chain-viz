@@ -1,19 +1,19 @@
 # Security CI
 
 chain-viz runs four security workflows beside `ci.yml` (whose `audit` job already gates Rust
-advisories, licences and sources with cargo-deny and cargo-audit on every push and PR). Scanner results
+advisories, licences and sources with cargo-deny and cargo-audit on every PR and merge). Scanner results
 go to the run's step summary and, as SARIF, to *Security → Code scanning*. Only Semgrep and Dependabot
 open PRs, and only a bounded number of them.
 
 | Leg | Workflow / job | Runs on | Gate | Results |
 |---|---|---|---|---|
-| Semgrep (Rust, JavaScript, HTML, shell, workflows, secrets; Trail of Bits `rs`, `javascript`, `generic`, `yaml/github-actions`; local rules) | `semgrep.yml` | PR (diff-aware), push, nightly 02:17 UTC | PR fails on a new **critical** finding | code scanning `semgrep`; at most four rolling PRs `semgrep/<bucket>` |
-| CodeQL (`rust`, `javascript-typescript`, `actions`; `security-extended`, build-mode none) | `codeql.yml` | PR, push to `upgrade/vault`, weekly | report only | code scanning `/language:<lang>` |
-| zizmor (every workflow and `dependabot.yml`) | `secops.yml` `zizmor` | PR, push to `upgrade/vault`, nightly 03:43 UTC | fails on any finding | code scanning `zizmor` |
-| gitleaks | `secops.yml` `gitleaks` | PR (its commits), push / nightly / dispatch (full history) | fails on a leak not in `.gitleaksignore` | code scanning `gitleaks` |
-| OSV-Scanner (`Cargo.lock`, `contrib/semgrep/requirements.txt`, `contrib/secops/zizmor-requirements.txt`) | `secops.yml` `osv-scanner` | PR, push to `upgrade/vault`, nightly | fails on a known vulnerability | code scanning `osv-scanner` |
-| cargo-deny + cargo-audit | `ci.yml` `audit` (existing) | every push and PR | fails on an advisory, a disallowed licence or source | job log |
-| Code-scanning triage (reviewed dismissals) | `code-scanning.yml` | push to `upgrade/vault` changing the dismissals file, nightly 03:53 UTC, dispatch (`dry_run`) | none; dismisses alerts listed in `contrib/secops/code-scanning-dismissals.json` | job log, artifact `code-scanning-alerts` |
+| Semgrep (Rust, JavaScript, HTML, shell, workflows, secrets; Trail of Bits `rs`, `javascript`, `generic`, `yaml/github-actions`; local rules) | `semgrep.yml` | PR (diff-aware), push to `upgrade/pqready` | PR fails on a new **critical** finding | code scanning `semgrep`; at most four rolling PRs `semgrep/<bucket>` |
+| CodeQL (`rust`, `javascript-typescript`, `actions`; `security-extended`, build-mode none) | `codeql.yml` | PR, push to `upgrade/pqready`, monthly | report only | code scanning `/language:<lang>` |
+| zizmor (every workflow and `dependabot.yml`) | `secops.yml` `zizmor` | PR, weekly | fails on any finding | code scanning `zizmor` |
+| gitleaks | `secops.yml` `gitleaks` | PR (its commits), weekly / dispatch (full history) | fails on a leak not in `.gitleaksignore` | code scanning `gitleaks` |
+| OSV-Scanner (`Cargo.lock`, `contrib/semgrep/requirements.txt`, `contrib/secops/zizmor-requirements.txt`) | `secops.yml` `osv-scanner` | PR, weekly | fails on a known vulnerability | code scanning `osv-scanner` |
+| cargo-deny + cargo-audit | `ci.yml` `audit` (existing) | PR, and its merge into `upgrade/pqready` | fails on an advisory, a disallowed licence or source | job log |
+| Code-scanning triage (reviewed dismissals) | `code-scanning.yml` | push to `upgrade/pqready` changing the dismissals file, weekly, dispatch (`dry_run`) | none; dismisses alerts listed in `contrib/secops/code-scanning-dismissals.json` | job log, artifact `code-scanning-alerts` |
 | Dependabot | `.github/dependabot.yml` | GitHub | security updates only, one grouped PR per ecosystem (cargo, github-actions, pip) | PR |
 
 There is no npm leg: the UI is plain ES modules with no dependencies and no lockfile, and `qa/` uses

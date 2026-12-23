@@ -540,7 +540,7 @@ running instance and fails on a rising RSS, an uneven rate or RPC-failure notes.
 ## CI
 
 `.github/workflows/ci.yml`: `cargo fmt --check`, build, test and `clippy -D warnings` on
-Ubuntu and macOS with the pinned Rust release on every push and pull request, plus
+Ubuntu (and macOS after a merge) with the pinned Rust release on every pull request and merge, plus
 `cargo deny check` (`deny.toml`: RustSec advisories and yanked crates, licence allow-list,
 crates.io as the only source) and `cargo audit`; every action is pinned to a commit SHA and
 the workflow token is read-only. A `v*` tag runs `.github/workflows/release.yml`, which builds
