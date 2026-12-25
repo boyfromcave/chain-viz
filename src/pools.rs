@@ -145,6 +145,7 @@ mod tests {
         }}));
         let tp = transparent_pools(&f).unwrap();
         assert_eq!(tp.pools.get("pq_multisig"), Some(&86));
+        assert!(POOL_IDS.contains(&"pq_multisig") && !POOL_IDS.contains(&"pq_bonsai"));
         assert_eq!(tp.pools.values().sum::<i64>(), 111);
         let parts: Vec<(&str, i64)> = tp.pq_by_scheme.iter().map(|p| (p.name.as_str(), p.zat)).collect();
         assert_eq!(parts, [("SLH-DSA-SHA2-128s", 1), ("FN-DSA-512", 2), ("Bonsai", 3), ("scheme 4", 4), ("unknown", 5)]);
