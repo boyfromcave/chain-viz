@@ -48,11 +48,11 @@ fn shared_pq_address_vectors() {
 }
 
 /// Beta7: Bonsai (scheme 3, quantum spec §2.1a and §4.1a). `pq_bonsai_vectors.json` is a byte-identical copy of
-/// ycash6 `src/test/data/pq_bonsai_vectors.json` at `fcb4dd35d`.
+/// ycash6 `src/test/data/pq_bonsai_vectors.json` at `55f5f42b8`.
 const BONSAI: &[u8] = include_bytes!("fixtures/pq_bonsai_vectors.json");
-const BONSAI_SHA256: &str = "f58582c7bb02748bb977266102f30080fa0578138add21f869bb4075a53161e4";
+const BONSAI_SHA256: &str = "3559a45209da5d471b9454fb88238586d35e7a2e8bfe4319ac4b301377b71a75";
 /// Beta7: Falcon multisig (`docs/plans/yellowback-pq-multisig-spec.md`). `pq_multisig_static.json` is a byte-identical
-/// copy of the workspace's `scripts/data/pq_multisig_static.json` at `9ecbaa7`.
+/// copy of ycash6 `src/test/data/pq_multisig_static.json` at `55f5f42b8`.
 const MULTISIG: &[u8] = include_bytes!("fixtures/pq_multisig_static.json");
 const MULTISIG_SHA256: &str = "d027bf3c0f30b51b6911ba32a015c3419e153c2e0157e626e580c9cb59b211d7";
 const CHAINS: [&str; 3] = ["main", "test", "regtest"];
@@ -110,10 +110,17 @@ fn bonsai_vectors() {
         total += sig.len() as u64;
         sigs.push(sig);
     }
-    assert_eq!((sigs.len(), total), (13, 12 * 7902 + 7903));
+    assert_eq!((sigs.len(), total), (15, 14 * 7902 + 7903));
     // the later inputs of a shared-signature group have an empty scriptSig
     sigs.push(vec![]);
     assert_eq!(pq::block_pq_bytes(&block(&sigs)), total);
+    // a refused spend whose scriptSig is not a Bonsai stack is not counted
+    for s in rows(&v, "spends").iter().filter(|s| s["result"] != "" && s["scriptSig"] != "") {
+        let sig = bytes(&s["scriptSig"]);
+        if pq::scriptsig_scheme(&sig) != Some(pq::SCHEME_BONSAI) {
+            assert_eq!(pq::block_pq_bytes(&block(std::slice::from_ref(&sig))), 0, "{}", s["name"]);
+        }
+    }
 }
 
 #[test]
@@ -178,4 +185,8 @@ fn rpc_versions() {
     let list = MODELLED_RPC_VERSIONS.map(|v| v.to_string()).join(", ");
     let ui = include_str!("../ui/panels/health.js");
     assert!(ui.contains(&format!("const KNOWN_RPCVERSIONS = [{list}];")), "health.js models other versions than src/rpc.rs");
+    // a version outside the list is the warning pill; removing that return would accept 8 and 16
+    assert!(ui.contains("KNOWN_RPCVERSIONS.includes(v)"), "health.js no longer tests the modelled list");
+    assert!(ui.contains("'warning'"), "health.js no longer warns on an unmodelled rpcversion");
+    assert!(!list.split(", ").any(|v| v == "8" || v == "16"), "modelled list includes a refused version");
 }

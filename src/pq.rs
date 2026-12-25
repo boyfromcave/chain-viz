@@ -407,6 +407,16 @@ pub mod tests {
         assert_eq!(pqpkh(&s), Some((1, [7; 32])));
         assert_eq!(pqpkh(&pqpkh_script(2, [7; 32])), Some((2, [7; 32])));
         assert_eq!(pqpkh(&pqpkh_script(3, [7; 32])), Some((3, [7; 32])));
+        let mut ms = vec![0x20];
+        ms.extend_from_slice(&[7; 32]);
+        ms.extend_from_slice(&[OP_2, OP_CHECKPQMULTISIG]);
+        assert_eq!(pqmultisig(&ms), Some([7; 32]));
+        assert_eq!(pqpkh(&ms), None);
+        ms[33] = OP_1;
+        assert_eq!(pqmultisig(&ms), None);
+        ms[33] = OP_2;
+        ms[34] = OP_CHECKPQSIG;
+        assert_eq!(pqmultisig(&ms), None);
         // scheme 4, the 36-byte `01 01` form and a short script are not PQPKH
         assert_eq!(pqpkh(&pqpkh_script(4, [7; 32])), None);
         let mut long = vec![0x20];
@@ -485,6 +495,9 @@ pub mod tests {
         let fal = pq_scriptsig(2, &[], &[]);
         assert_eq!(fal.len(), 1577);
         assert_eq!(scriptsig_scheme(&fal), Some(2));
+        let bonsai = pq_scriptsig(3, &[], &[]);
+        assert_eq!(bonsai.len(), 7902);
+        assert_eq!(scriptsig_scheme(&bonsai), Some(3));
         // a vault owner spend (selector OP_2 / OP_3 after the stack), a channel close (server sig before)
         assert_eq!(scriptsig_scheme(&pq_scriptsig(1, &[], &[0x52])), Some(1));
         assert_eq!(scriptsig_scheme(&pq_scriptsig(2, &[&[0x30; 71]], &[0x51])), Some(2));
