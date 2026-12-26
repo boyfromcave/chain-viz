@@ -171,6 +171,15 @@ fn beta7_blocks() -> (Value, Value, String, String, String) {
     (genesis, block, bonsai_addr.to_string(), ms_addr.to_string(), hex::encode(pq::pqpkh(&hex::decode(bonsai_script).unwrap()).unwrap().1))
 }
 
+/// Byte lengths of the Bonsai spend and the Falcon multisig spend taken from the node vectors.
+fn fixture_scriptsig_bytes() -> (u64, u64) {
+    let b = bonsai();
+    let m = multisig();
+    let bonsai_sig = b["spends"].as_array().unwrap().iter().find(|s| s["result"] == "" && s["scriptSig"] != "").unwrap()["scriptSig"].as_str().unwrap();
+    let ms_sig = m["sigops"][0]["scriptSig"].as_str().unwrap();
+    ((bonsai_sig.len() / 2) as u64, (ms_sig.len() / 2) as u64)
+}
+
 fn header_of(full: &Value) -> Value {
     let tx: Vec<Value> = full["tx"].as_array().unwrap().iter().map(|t| t["txid"].clone()).collect();
     json!({
@@ -263,8 +272,15 @@ fn bonsai_and_falcon_multisig_block_displayed() {
     let policy = pq::pqmultisig(&hex::decode(ms_hex).unwrap()).expect("TX_PQMULTISIG");
     assert_eq!(pq::decode_multisig(&ms_addr), Some(("regtest", policy)));
 
+    let (bonsai_sig_bytes, ms_sig_bytes) = fixture_scriptsig_bytes();
     let pq_bytes = pq::block_pq_bytes(&full);
-    assert!(pq_bytes > 0, "Bonsai and multisig scriptSigs counted");
+    assert_eq!(pq_bytes, bonsai_sig_bytes + ms_sig_bytes, "pq_bytes is the Bonsai scriptSig plus the multisig scriptSig");
+    let mut without_ms = block.clone();
+    without_ms["tx"][2]["vin"] = json!([]);
+    let dropped: BlockFull = serde_json::from_value(without_ms).expect("block with the multisig input dropped");
+    let dropped_bytes = pq::block_pq_bytes(&dropped);
+    assert_ne!(dropped_bytes, pq_bytes, "dropping the multisig input changes the total");
+    assert_eq!(dropped_bytes, bonsai_sig_bytes);
 
     let pools = chain_viz::pools::transparent_pools(&full.extra).expect("transparentPools");
     assert_eq!(pools.pools.get("pq_multisig"), Some(&100_000_000));
